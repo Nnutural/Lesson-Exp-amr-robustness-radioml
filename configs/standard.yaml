@@ -1,0 +1,35 @@
+seed: 42
+synthetic: false
+subset: null
+epochs: 20
+batch_size: 256
+models:
+  - cnn
+  - resnet
+learning_rate: 0.001
+split:
+  train: 0.6
+  val: 0.2
+  test: 0.2
+attacks:
+  - name: fgsm
+    spr_db: [10, 15, 20]
+  - name: pgd
+    spr_db: [10, 15, 20]
+    steps: 5
+    step_size: null
+defenses:
+  - name: gaussian_noise
+    sigma: 0.01
+  - name: fgsm_adv_training
+    adv_spr_db: 15
+    adv_weight: 1.0
+metrics:
+  compute_evm: true
+  compute_psd: true
+  compute_confusion_matrix: true
+figures:
+  save_png: true
+  save_pdf: true
+output_dir: outputs
+

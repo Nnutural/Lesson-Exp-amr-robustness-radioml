@@ -1,0 +1,26 @@
+seed: 42
+synthetic: false
+subset: null
+epochs: 10
+batch_size: 256
+model: cnn
+learning_rate: 0.001
+split:
+  train: 0.6
+  val: 0.2
+  test: 0.2
+attacks:
+  - name: fgsm
+    spr_db: 10
+defenses:
+  - name: gaussian_noise
+    sigma: 0.01
+metrics:
+  compute_evm: true
+  compute_psd: true
+  compute_confusion_matrix: true
+figures:
+  save_png: true
+  save_pdf: false
+output_dir: outputs
+

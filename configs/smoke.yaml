@@ -1,0 +1,22 @@
+seed: 42
+synthetic: true
+subset: 512
+epochs: 1
+batch_size: 64
+model: cnn
+learning_rate: 0.001
+num_classes: 4
+sample_length: 128
+attacks:
+  - name: fgsm
+    spr_db: 15
+defenses: []
+metrics:
+  compute_evm: true
+  compute_psd: true
+  compute_confusion_matrix: true
+figures:
+  save_png: true
+  save_pdf: false
+output_dir: outputs
+

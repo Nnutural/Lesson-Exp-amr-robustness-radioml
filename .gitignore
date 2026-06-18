@@ -1,0 +1,57 @@
+# Experiment outputs and user data
+outputs/*
+!outputs/.gitkeep
+data/*
+!data/.gitkeep
+
+# Large datasets and model artifacts
+*.pkl
+*.h5
+*.hdf5
+*.npy
+*.npz
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Python caches and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+build/
+dist/
+site/
+*.egg-info/
+
+# Virtual environments and local env files
+.venv/
+venv/
+env/
+.env
+.env.*
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+
+# Notebook and app local state
+.ipynb_checkpoints/
+.streamlit/secrets.toml
+
+# OS/editor metadata
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

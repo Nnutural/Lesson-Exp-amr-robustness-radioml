@@ -1,0 +1,37 @@
+seed: 42
+synthetic: false
+subset: null
+epochs: 40
+batch_size: 256
+models: [cnn, resnet]
+learning_rate: 0.001
+split:
+  train: 0.6
+  val: 0.2
+  test: 0.2
+attacks:
+  - name: fgsm
+    spr_db: [5, 10, 15, 20]
+  - name: pgd
+    spr_db: [5, 10, 15, 20]
+    steps: 10
+    step_size: null
+  - name: uap
+    enabled: false
+defenses:
+  - name: gaussian_noise
+  - name: fgsm_adv_training
+  - name: label_smoothing
+  - name: frequency_denoising
+    enabled: false
+metrics:
+  compute_evm: true
+  compute_psd: true
+  compute_confusion_matrix: true
+dashboard:
+  enabled: true
+figures:
+  save_png: true
+  save_pdf: true
+output_dir: outputs
+

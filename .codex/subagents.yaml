@@ -1,0 +1,101 @@
+project: amr-robustness-radioml
+policy:
+  max_gpt_5_5_high_agents: 2
+  default_rules:
+    - Do not revert or overwrite edits from other agents.
+    - Keep write scopes disjoint during parallel work.
+    - Do not download RadioML automatically.
+    - Do not hard-code local absolute paths.
+    - Keep smoke tests CPU-friendly.
+    - Save generated outputs under outputs/.
+agents:
+  - id: architect_pm
+    name: Architect PM
+    model: gpt-5.5
+    reasoning_effort: high
+    role_file: .codex/agents/architect_pm.md
+    write_scope:
+      - README.md
+      - AGENTS.md
+      - EXPERIMENTS.md
+      - pyproject.toml
+      - requirements.txt
+      - configs/
+      - src/amr_robustness/cli.py
+      - src/amr_robustness/config.py
+    responsibilities:
+      - Architecture and CLI contracts
+      - Experiment levels and acceptance criteria
+      - Integration review
+
+  - id: data_pipeline
+    name: Data Pipeline
+    model: gpt-5.4
+    reasoning_effort: high
+    role_file: .codex/agents/data_pipeline.md
+    write_scope:
+      - src/amr_robustness/data/
+      - tests/test_data.py
+    responsibilities:
+      - RadioML pickle loader
+      - Synthetic smoke dataset
+      - Stratified splits and data summaries
+
+  - id: modeling_training
+    name: Modeling Training
+    model: gpt-5.4
+    reasoning_effort: high
+    role_file: .codex/agents/modeling_training.md
+    write_scope:
+      - src/amr_robustness/models/
+      - src/amr_robustness/training/
+      - tests/test_models.py
+      - tests/test_smoke.py
+    responsibilities:
+      - SimpleCNN and LightweightResNet1D
+      - Train/evaluate loops
+      - Checkpoints and metadata
+
+  - id: attack_defense_metrics
+    name: Attack Defense Metrics
+    model: gpt-5.5
+    reasoning_effort: high
+    role_file: .codex/agents/attack_defense_metrics.md
+    write_scope:
+      - src/amr_robustness/attacks/
+      - src/amr_robustness/defenses/
+      - src/amr_robustness/metrics/
+      - tests/test_attacks.py
+      - tests/test_metrics.py
+    responsibilities:
+      - SPR projection and constraints
+      - FGSM and PGD
+      - EVM, PSD, accuracy metrics
+      - Gaussian noise and adversarial training defenses
+
+  - id: visualization_reporting
+    name: Visualization Reporting
+    model: gpt-5.5
+    reasoning_effort: medium
+    role_file: .codex/agents/visualization_reporting.md
+    write_scope:
+      - src/amr_robustness/visualization/
+      - dashboard/
+    responsibilities:
+      - Paper-ready figures
+      - Report figure generation
+      - Optional Streamlit dashboard
+
+  - id: qa_reproducibility
+    name: QA Reproducibility
+    model: gpt-5.4
+    reasoning_effort: high
+    role_file: .codex/agents/qa_reproducibility.md
+    write_scope:
+      - tests/
+      - scripts/
+    responsibilities:
+      - Pytest coverage
+      - Smoke/minimal/standard scripts
+      - Final reproducibility checks
+
