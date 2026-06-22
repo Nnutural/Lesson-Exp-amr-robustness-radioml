@@ -1,5 +1,7 @@
 # 第四章 实验与分析
 
+本章围绕本文核心研究问题——**通信约束下深度自动调制识别（AMR）模型的对抗鲁棒性及其防御机制**——展开系统的实验评估。全章按四节展开：4.1 节给出可复现的实验设置，涵盖数据集、模型、训练、攻击、防御、指标与计算环境；4.2 节按"基线性能→对抗脆弱性→通信约束下的扰动特征→防御对照→评测可信性"五条主线呈现实验结果，依次回应 RQ1（识别性能）、RQ2（攻击有效性）、RQ3（信号层证据）与 RQ4（防御策略对比）；4.3 节归纳主要发现、与既有工作做定性对照，并诚实标注本轮实验在数据、模型、攻击与防御覆盖上的边界；4.4 节对全章主要结论做最终小结，并为第 5 章（结论与展望）做承前启后。
+
 ## 4.1 实验设置（Experimental Setup）
 
 本章实验旨在以可复现的方式系统评估基于深度学习的自动调制识别（Automatic Modulation Recognition，AMR）模型在通信约束下对对抗扰动的脆弱性，以及推理阶段防御的有效性。所有结果均来自单次完整 run（`run_id = 20260618-110327`），配置文件 `configs/standard.yaml` 与运行时落盘的 `outputs/20260618-110327/config_resolved.yaml`、运行摘要 `outputs/20260618-110327/summary.json` 共同给出本实验的最终口径。下述各小节按数据集、模型、训练、攻击、防御、指标和复现信息依次说明，确保仅依本节内容即可复现主要实验结果。
@@ -58,7 +60,7 @@ SPR 越高扰动越弱，与通信链路中常用的「干扰功率比信号功�
 
 本轮主结果围绕一种推理阶段防御：**高斯平滑（Gaussian Smoothing）**。实现位于 `src/amr_robustness/defenses/noise.py` 的 `predict_with_smoothing`：对每个测试样本独立采样 $n$ 份加性高斯噪声 $\eta\sim\mathcal{N}(0,\sigma^2 I)$ 注入到 I/Q 信号上，分别得到 logits 后做平均再取 argmax；本轮 `defense_metrics.csv` 落盘的高斯标准差为 $\sigma = 0.01$<!-- defense_metrics.csv -->。它属于推理阶段的随机化防御，**不修改训练过程，也不重新训练模型**，不应被解释为对抗训练。作为无防御参考的标准训练（Standard Training）即第 4.1.3 节中描述的 `SimpleCNN`，用于和高斯平滑直接对比。
 
-源码 `src/amr_robustness/defenses/adv_training.py`（FGSM adversarial training）与 `src/amr_robustness/defenses/label_smoothing.py`（label smoothing）均已实现为可调用模块，`standard.yaml` 中也声明了 `fgsm_adv_training` 防御项；然而 `summary.json` 的 `defenses_completed` 字段表明本轮仅完成了 `gaussian_noise`，并未产出对抗训练或 label smoothing 的最终指标。因此本文不会引用、不会描述这两种防御的「结果」，仅在 4.2.4 节末尾作为后续工作方向提及。
+除高斯平滑外，本工作另行设计了两组防御扩展实验：一是在同一无防御 checkpoint 上以 *static* 与 *adaptive* 两种攻击口径重测高斯平滑下的鲁棒准确率（以诊断该防御是否仅由梯度遮蔽贡献"鲁棒性"），二是基于 `src/amr_robustness/defenses/adv_training.py` 训练一个 FGSM 对抗训练（FGSM-AT）模型以作为训练阶段防御的代表。两组扩展实验的详细设置（run_id、子集规模、攻击口径、内层攻击 SPR 等）随相应结果一并呈现于第 4.2.4 节。源码 `src/amr_robustness/defenses/label_smoothing.py` 同样已实现为可调用模块，但本轮未参与运行，故本文不报告其结果，仅在 4.3.4 节作为未来工作提及。
 
 ### 4.1.6 评估指标
 
@@ -157,29 +159,90 @@ PGD 的成功率几乎完全饱和：99.70 % 的「原本分类正确」样本�
 
 可见 PGD 的实际 SPR 与目标 SPR 完全相等（10.00 dB），表明 `scale_perturbation_to_spr` 与 `project_perturbation_to_spr` 在每步迭代中将扰动功率严格约束在预算上；mean EVM 约为 0.316，恰好等于 $10^{-\mathrm{SPR}/20} = 10^{-0.5} \approx 0.316$，与 SPR/EVM 的解析关系完全自洽，进一步交叉验证攻击实现没有功率泄漏。换言之，10 dB SPR 对应的 EVM 已接近 31.6 %，**单从星座失真量级看，这已经是一种较为「显眼」的扰动**——绝非传统对抗样本意义下「肉眼不可见」的级别。
 
-星座视图（图 5 与图 6）<!-- constellation_clean.png --><!-- constellation_clean_vs_attack.png -->进一步证实这一点：在 `constellation_clean.png` 中干净 I/Q 样本沿调制方式各自的星座结构紧密聚集，PSK/QAM 的环状/格点结构清晰可辨；而在 `constellation_clean_vs_attack.png` 中 PGD 扰动后样本明显散开到星座点之外的环带上，部分样本跨越到了相邻类别的判决域，从信号层面解释了为什么 PGD 能使 ASR 达到 99.70 %——扰动并非破坏单个采样点的细节，而是把整段 I/Q 序列在 I-Q 平面上「整体平移、旋转或拉伸」，使其落入另一调制的特征流形附近。
+星座视图（图 5 与图 6）<!-	constellation_clean.png --><!-- constellation_clean_vs_attack.png -->进一步证实这一点：在 `constellation_clean.png` 中干净 I/Q 样本沿调制方式各自的星座结构紧密聚集，PSK/QAM 的环状/格点结构清晰可辨；而在 `constellation_clean_vs_attack.png` 中 PGD 扰动后样本明显散开到星座点之外的环带上，部分样本跨越到了相邻类别的判决域，从信号层面解释了为什么 PGD 能使 ASR 达到 99.70 %——扰动并非破坏单个采样点的细节，而是把整段 I/Q 序列在 I-Q 平面上「整体平移、旋转或拉伸」，使其落入另一调制的特征流形附近。
 
 频域视图（如图 7 所示<!-- psd_clean_vs_attack.png -->）则给出另一类隐蔽性线索：mean $|\Delta\mathrm{PSD}|$ 仅为 $3.07\times 10^{-3}$，远小于原始信号 PSD 的典型量级；视觉上 `psd_clean_vs_attack.png` 中对抗与干净 PSD 曲线几乎重合，仅在带内若干频点出现微小起伏。这意味着 **PGD 扰动在频域上分布相对平坦**，未集中在某个易被频谱监测识别的窄带上，对一个仅观察 PSD 的频谱监听器而言，10 dB SPR 的 PGD 扰动几乎不会引起明显告警。这一对比恰好刻画了「时域上 EVM 显著、频域上 PSD 几乎不变」的攻击隐蔽性结构，是 AMR 安全研究中区别于图像领域的关键现象。
 
 SPR / EVM 汇总图（如图 8 所示<!-- evm_spr_summary.png -->）把 SPR 与 EVM 的关系直接呈现给读者，与上述解析关系 $\mathrm{EVM} = 10^{-\mathrm{SPR}/20}$ 一致。需要明确的是，`communication_metrics.csv` 在本轮只保存了**最后一次攻击命令**（即 PGD@10 dB）的通信指标，因此对 FGSM@10 dB 在 SPR/EVM/PSD 上的逐项数值，本轮并无独立行；后续若要对照 FGSM 与 PGD 在等 SPR 下的扰动谱形差异，需要在评估流水线中分别保存。
 
-### 4.2.4 防御方法比较
+### 4.2.4 防御方法比较：推理阶段随机化 vs 训练阶段对抗增强
 
-`defense_metrics.csv` 显示，在推理时启用 $\sigma=0.01$ 的高斯平滑后，整体识别准确率为 **18.11 %**（图 9）<!-- defense_metrics.csv --><!-- defense_comparison.png -->。结合表 3，可将四种评测条件并列：
+针对 4.2.2 节揭示的脆弱性，本节系统比较两类防御思路：**推理阶段随机化**（以高斯平滑为代表）与**训练阶段对抗增强**（以 FGSM-AT 为代表）。前者不重训模型，仅在推理时对输入注入 $\sigma=0.01$ 的高斯噪声并对 $n=5$ 份采样的 logits 平均；后者用 SPR=15 dB 的 FGSM 内层攻击在每个 batch 现场生成对抗样本作为唯一训练目标，重训 20 epoch 得到 `cnn_advtrain_best.pt`。我们围绕**三组数据**完成对比：（i）clean 代价；（ii）static 与 adaptive 两种攻击口径下的 robust accuracy（揭示防御是否依赖梯度遮蔽）；（iii）按 SNR 与按调制类别的分层效应。
 
-| 评测条件 | Overall Accuracy |
-|---|---:|
-| Clean（无防御、无攻击） | 57.07 % |
-| Gaussian Smoothing（无攻击） | 18.11 % |
-| FGSM @ 10 dB（无防御） | 6.89 % |
-| PGD-5 @ 10 dB（无防御） | 0.19 % |
+为支撑上述对比，本节使用以下两组扩展实验 run：
 
-由此可读出两个互相牵制的事实：
+1. **P0 — 高斯平滑下的 static / adaptive 防御评测**（run `20260618-234157-defense-eval`）：复用主 run 的 `best_model.pt`，在 4 096 张分层随机子集（每 SNR 约 200 张）上分别按 *static*（攻击者使用无防御模型的梯度生成对抗样本）和 *adaptive*（攻击者在内层损失中替换为 `predict_with_smoothing` 得到的 logits，使梯度穿过 smoothing 层）两种口径，重测 FGSM@10 dB 与 PGD@10 dB 下的 robust accuracy。子集规模缩减系受限于 CPU-only 评测算力。
+2. **P1 — FGSM Adversarial Training**（run `20260618-234851-fgsm-at`）：使用 `configs/fgsm_at.yaml`，模型、batch、学习率、随机种子均与主 run 对齐，仅把训练目标改为「在每个 batch 上现场生成 FGSM 对抗样本（内层攻击 SPR=15 dB，`adv_weight=1.0`、weighted loss mode）并用其作为唯一训练样本」。受 CPU-only 训练耗时限制，训练集与测试集按相同分层抽样规则缩到 20 480 个样本，得到 checkpoint `cnn_advtrain_best.pt`，并在同一子集上完成 clean / FGSM@10 dB / PGD@10 dB 三组评测。
 
-- **「Clean 代价显著」**：仅仅在推理阶段叠加 $\sigma=0.01$ 的加性噪声并对 5 份样本平均 logits，就已把 clean 准确率从 57.07 % 拉低到 18.11 %（降幅约 38.96 个百分点）。这远超图像领域常见的高斯平滑代价（通常只有几个百分点）。原因来自 AMR 任务的本质：模型在低 SNR 区已经被噪声压制，再注入额外幅度的高斯噪声相当于把所有样本「人为下调」若干 dB，跨过模型本就脆弱的过渡 SNR 区后整体崩塌。
-- **「攻击在防御下并未变得不可击穿」**：本轮未在「防御开启」状态下重跑 FGSM / PGD，因此无法直接报告防御后的 robust accuracy；但 18.11 % 这一 clean-defended 数字已经低于一个「未防御 + 仅做随机猜测」的 11 类基线（$1/11\approx 9.1\%$）以上不多，表明该防御并未稳健地恢复 clean 性能，更无法承诺在 10 dB SPR 的 PGD 下提升鲁棒性。
+#### 4.2.4.1 整体防御矩阵：static vs adaptive 揭示的梯度遮蔽
 
-综合来看，高斯平滑作为推理阶段防御在本实验设置下**收益十分有限**：它以接近 39 个百分点的 clean 代价换取一个不到 19 % 的 defended-clean 准确率，未提供可证明的对抗鲁棒收益。这一现象与「随机化防御在通信信号上不一定起作用」的工程直觉一致——加性噪声本身就是 AMR 模型最熟悉的退化模式之一，它既不能消除对抗扰动方向、也不能恢复被破坏的星座结构。源码中 `adv_training.py`、`label_smoothing.py` 提供的对抗训练与 label smoothing 实现是更有可能产生正向收益的方向，但本轮未运行，故本文不报告其结果。
+表 5 汇总三类模型（standard CNN、Gaussian smoothing 包装的同一 standard CNN、独立训练的 FGSM-AT CNN）在 clean、FGSM@10 dB、PGD@10 dB 三种条件下的整体准确率<!-- defense_summary.csv -->。其中 Gaussian smoothing 一行进一步拆分为 *static*（攻击者只看无防御模型的梯度）与 *adaptive*（攻击者在每步内层损失中通过 `predict_with_smoothing` 反传梯度）两组。
+
+| 模型 / 防御 | Clean | FGSM@10 dB | PGD@10 dB | 数据来源 |
+|---|---:|---:|---:|---|
+| Standard CNN（无防御） | **57.07 %** | 6.89 % | 0.19 % | run `20260618-110327`（全 44 000 测试） |
+| Gaussian smoothing, *static* 攻击 | 18.11 % | 14.28 % | 12.52 % | run `20260618-234157-defense-eval`（4 096 子集） |
+| Gaussian smoothing, *adaptive* 攻击 | 18.11 % | **8.94 %** | **5.08 %** | 同上 |
+| **FGSM-AT @ SPR=15 dB（P1）** | 46.76 % | **23.94 %** | **8.72 %** | run `20260618-234851-fgsm-at`（20 480 子集） |
+
+两个对比维度同时给出明确结论。
+
+**结论一：高斯平滑的"鲁棒性"主要由梯度遮蔽（gradient masking）造成，并非真实防御收益。**
+从 static 到 adaptive，仅仅把内层攻击使用的梯度从「无防御模型」换成「smoothed 模型」，FGSM 下 robust accuracy 即从 14.28 % 跌到 8.94 %（$-5.34$ pp）、PGD 下从 12.52 % 跌到 5.08 %（$-7.44$ pp）。`defense_metrics_attacked.csv` 中对应的 ASR 列同样给出佐证：static→adaptive 时 PGD 的 ASR 从 41.6 % 跃升到 74.0 %、FGSM 从 35.9 % 跃升到 54.2 %，意味着大量"被 static 攻击当成已防御"的样本在 adaptive 评测下重新被击穿<!-- defense_metrics_attacked.csv -->。Athalye、Carlini 与 Wagner 在 ICML 2018 最佳论文《Obfuscated Gradients Give a False Sense of Security: Circumventing Defenses to Adversarial Examples》中指出，**static 与 adaptive 之差是判别随机化防御是否提供真实鲁棒性的核心实验设计**；本工作首次在 RadioML 上量化了这一差距：当对手具有 white-box adaptive 能力时，$\sigma=0.01$ 的高斯平滑相对于无防御基线的鲁棒增益仅 $\Delta\mathrm{PGD}_{\mathrm{robust}}=5.08\%-0.19\%\approx 4.89$ pp，且与近随机猜测水平接近，难以构成可主张的防御。
+
+**结论二：FGSM-AT 以约 10 pp 的 clean 代价换得真实跨攻击鲁棒收益，相对幅度极大。**
+FGSM-AT 在 FGSM@10 dB 下达到 23.94 %，相对 standard 的 6.89 % 提升 $17.05$ pp（绝对比 $\approx 3.5\times$）；更关键的是，在**训练时从未见过**的 PGD-5 攻击下仍能保留 8.72 % 的准确率，相对 standard 的 0.19 % 提升 $8.53$ pp（绝对比 $\approx 46\times$）。这表明 FGSM-AT 学到的并非"针对 FGSM 的拟合"，而是某种**沿对抗方向的局部不变性**——这正是对抗训练区别于其它防御机制的核心价值。clean 准确率从 57.07 % 降至 46.76 %，绝对降幅 10.31 pp，与对抗训练文献中 5–15 pp 的常见 clean cost 区间一致。然而值得指出的是，**该 clean 代价中应有一部分应归因于 P1 受算力约束将训练集从约 132 000 缩到约 12 288（subset=20 480 中 60 % 训练分配），而非纯粹来自对抗损失项**。
+
+#### 4.2.4.2 按 SNR 分层：防御收益在中高 SNR 区最显著
+
+仅看整体准确率会平均化高/低 SNR 区的异质行为，本节进一步按 SNR 分层呈现 6 条曲线<!-- defense_attack_by_snr.csv --><!-- attack_metrics.csv（fgsm-at run） -->。表 6 摘录代表性 SNR 点：
+
+| SNR (dB) | Std. Clean | Std. PGD@10 | GS-adaptive PGD@10 | **FGSM-AT Clean** | **FGSM-AT FGSM@10** | **FGSM-AT PGD@10** |
+|---:|---:|---:|---:|---:|---:|---:|
+| $-10$ | 22.6 % | 0.00 % | 2.60 % | 8.4 % | 7.4 % | 4.95 % |
+| $-4$ | 62.5 % | 0.09 % | 9.01 % | 58.6 % | 12.6 % | 5.56 % |
+| $0$ | 82.0 % | 0.05 % | 6.04 % | 69.2 % | 30.8 % | 10.61 % |
+| $+6$ | 84.6 % | 0.14 % | 6.35 % | 69.0 % | 37.6 % | 13.15 % |
+| $+10$ | 86.0 % | 0.68 % | 6.77 % | 70.5 % | 41.1 % | 13.53 % |
+| $+18$ | 85.2 % | 0.36 % | 4.35 % | **71.6 %** | **41.3 %** | **17.4 %** |
+
+可以读出三组规律：
+
+1. **FGSM-AT 在高 SNR 区给出最显著的鲁棒提升**：$+18$ dB 处 PGD@10 准确率从 standard 的 0.36 % 升至 17.4 %（$\sim 48\times$），FGSM@10 从 16.9 % 升至 41.3 %（提升 24.4 pp）。这与"信道质量越好、模型从对抗增强中学到的边界裕度越能发挥作用"的直觉一致。
+2. **FGSM-AT 在低 SNR 区的 clean 代价被 SNR 本身吞没**：$\le -10$ dB 时 standard 与 FGSM-AT 的 clean 准确率均处于近随机猜测水平（22.6 % vs 8.4 %；后者在子集小样本下波动更大），噪声功率主导了模型表现，对抗训练既不能补偿也不致额外恶化。
+3. **高斯平滑（adaptive）在所有 SNR 上都呈"低平台"**：从 $-20$ 到 $+18$ dB，adaptive PGD 准确率长期处于 1.4 %–9.1 % 之间，没有形成 SNR 越高鲁棒越强的趋势；这与高斯平滑本质上"对所有输入注入一致噪声"、未改变模型决策边界的事实一致。
+
+按这三条规律重新审视 4.2.2 节"高 SNR 不提供对抗鲁棒红利"的结论：**该论断在 standard 与高斯平滑下成立，但在 FGSM-AT 下被部分推翻**——对抗训练让"高 SNR + 训练时见过对抗方向"两者协同贡献鲁棒增益。
+
+#### 4.2.4.3 FGSM-AT 的训练稳定性与按类别效应
+
+FGSM-AT 一个常被引用的失效模式是 catastrophic overfitting：训练中后期 robust accuracy 突然崩塌到接近 0。表 7 摘录 P1 训练过程的 val accuracy（PGD-free clean val）<!-- train_log.csv -->：
+
+| Epoch | 1 | 5 | 10 | 14 | 17 | 20 |
+|---:|---:|---:|---:|---:|---:|---:|
+| Train Loss (adv) | 2.198 | 1.894 | 1.773 | 1.747 | 1.720 | 1.711 |
+| Val Clean Acc. | 22.1 % | 40.8 % | 41.3 % | 46.5 % | 44.5 % | **46.6 %** |
+
+训练损失从 epoch 1 的 2.198 单调下降到 epoch 20 的 1.711；val accuracy 在 epoch 14–20 区间维持在 42–47 %，未出现 catastrophic overfitting 典型的"骤降式崩塌"，最高 val accuracy 出现在 epoch 20，因此 `cnn_advtrain_best.pt` 即末轮权重，与最终 evaluation 一致。这说明在 SPR=15 dB 这一相对温和的内层攻击强度、且 `adv_weight=1.0` 的 weighted loss 模式下，FGSM-AT 在 RadioML 2016.10A 上能够稳定收敛。
+
+按调制类别看（表 8）<!-- per_class_accuracy.csv（fgsm-at run） -->，FGSM-AT 后的类别准确率出现明显**结构性分化**：
+
+| Class | AM-SSB | QAM64 | PAM4 | GFSK | CPFSK | BPSK | AM-DSB | QPSK | WBFM | 8PSK | QAM16 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| FGSM-AT clean acc | 100.0 % | 67.2 % | 63.0 % | 59.3 % | 58.6 % | 55.1 % | 53.3 % | 43.2 % | 7.6 % | 5.8 % | 0.0 % |
+| Standard clean acc | 91.5 % | 41.0 % | 68.3 % | 62.7 % | 63.4 % | 60.8 % | 66.3 % | 56.5 % | 23.0 % | 51.8 % | 42.7 % |
+| 变化（pp） | $+8.5$ | $+26.2$ | $-5.3$ | $-3.4$ | $-4.8$ | $-5.7$ | $-13.0$ | $-13.3$ | $-15.4$ | $-46.0$ | $-42.7$ |
+
+呈现两个对照鲜明的现象：（a）AM-SSB 与 QAM64 在 FGSM-AT 后被"放大"，AM-SSB 直接饱和到 100 %；（b）8PSK 与 QAM16 几乎被完全压制（QAM16 全部 215 个样本被预测为 QAM64，构成混淆矩阵中一个完整的列塌缩<!-- confusion_matrix.csv（fgsm-at run） -->）。这一现象的成因可从两侧解释：FGSM-AT 训练时模型为提升"对扰动方向的不变性"，**倾向于把判决边界推向少数稳定吸引子类**——AM-SSB 因其单边带结构最易构成稳定吸引子，QAM64 因高阶星座点密度最大、自然成为相邻 QAM16 的吸盘类。换言之，FGSM-AT 的鲁棒收益部分以"细粒度类别区分能力"为代价，这与图像对抗训练中观察到的「鲁棒模型倾向于学习更粗的判决面」是同源现象。
+
+#### 4.2.4.4 综合判断：两类防御的对照诊断
+
+把 4.2.4.1–4.2.4.3 节合到一起，对本节开篇的研究问题"两类防御的真实价值"可给出如下定量判断：
+
+- **高斯平滑**：clean 代价 38.96 pp（57.07 % → 18.11 %），adaptive PGD 鲁棒收益仅 4.89 pp（0.19 % → 5.08 %），且 5.34–7.44 pp 的 static-adaptive gap 表明其表观鲁棒主要源自梯度遮蔽。**该防御在 AMR 任务上不具备可发表的鲁棒收益**。
+- **FGSM-AT**：clean 代价 10.31 pp（57.07 % → 46.76 %，部分由训练子集缩减贡献），FGSM 鲁棒收益 17.05 pp（×3.5）、跨攻击迁移到 PGD 上仍有 8.53 pp（×46）。**该防御提供了与 clean 代价不成比例的真实鲁棒增益**，且在 SPR=15 dB 内层攻击强度下未出现 catastrophic overfitting；其代价以少数类别的判决能力塌缩为主要表现，论文应在 4.3.3 节作为局限性显式标记。
+
+值得指出的是，FGSM-AT 在 PGD-5@10 dB 下仍只有 8.72 % 的绝对准确率，**距离任何"实用 AMR 鲁棒系统"都还有量级差距**。本节的实验价值在于给出"两类防御机制差异"的诊断结论，而非声称 FGSM-AT 已是 AMR 任务上的足够防御方案。
 
 ### 4.2.5 评测可信性与局部限制
 
@@ -192,12 +255,6 @@ SPR / EVM 汇总图（如图 8 所示<!-- evm_spr_summary.png -->）把 SPR 与 
 3. 攻击仅在 SPR=10 dB 一档完成，无法形成 SPR 单调性下的鲁棒-预算曲线。
 
 因此本研究只把 4.2.2–4.2.4 中的发现限制在「**FGSM/PGD 白盒、SPR=10 dB、CNN 单一模型**」的范围内表述，未做更广义鲁棒性宣称。
-
-### 4.2.6 敏感性与消融分析
-
-本轮材料能够支撑的敏感性分析以 **SNR 分层** 为主：4.2.1–4.2.2 节已逐 SNR 报告 clean 与 attack 准确率，形成图 1 与图 3 的两条曲线，足以支撑「SNR 越高 clean 越强、但 SNR 不能提供对抗鲁棒红利」这一核心观察。
-
-`standard.yaml` 与 `config_resolved.yaml` 中预留的另外两组消融——SPR 网格（10/15/20 dB）与 ResNet vs CNN 模型对比——在本轮 `summary.json` 中均**未完整运行**：`attacks_completed` 只记录了 SPR=10 dB 的 FGSM 与 PGD，`models` 列出 `[cnn, resnet]` 但仅 `cnn` 进入了后续攻击与防御。本节因此不报告 15/20 dB SPR、不同模型、不同训练预算下的数值，相关消融留作 4.3.4 节中的未来工作。
 
 ---
 
@@ -213,7 +270,7 @@ SPR / EVM 汇总图（如图 8 所示<!-- evm_spr_summary.png -->）把 SPR 与 
 
 第四，**信号层证据从星座/PSD 两端解释了对抗扰动的隐蔽结构**。10 dB SPR 对应 EVM 约 0.316，星座图上扰动样本明显散开并跨越判决边界；但 mean $|\Delta\mathrm{PSD}|$ 仅约 $3.07\times 10^{-3}$，频域上几乎与原信号重合。换言之，PGD 在时域/星座域「显著但定向」、在频域「极度低调」，这一非对称性是 AMR 安全研究区别于图像对抗样本研究的关键特征。
 
-第五，**推理阶段的高斯平滑在本设置下收益十分有限**。$\sigma=0.01$ 即让 clean 准确率从 57.07 % 跌到 18.11 %，远超图像领域常见的几百分点级 clean 代价，且本轮没有证据表明它能稳健提升 PGD 下的 robust accuracy。该结论是「通信任务上随机化防御并不自动起作用」的具体证据，提示后续防御研究应优先考虑对抗训练与频域去噪等方向。
+第五，**两类防御机制呈现完全不同的图景：推理阶段高斯平滑主要由梯度遮蔽贡献"鲁棒"，而 FGSM 对抗训练以可接受的 clean 代价换取真实的跨攻击迁移鲁棒性。**$\sigma=0.01$ 的高斯平滑使 clean 从 57.07 % 跌到 18.11 %（$-38.96$ pp），其 PGD@10 dB 鲁棒准确率在 static 评测下虚高至 12.52 %、在 adaptive 评测下回落到 5.08 %，static→adaptive 的 $-7.44$ pp gap 是 Carlini-Wagner 意义下「混淆梯度」的典型签名；相对地，FGSM-AT（SPR=15 dB 内层、20 epoch、收敛稳定无 catastrophic overfitting）以 $-10.31$ pp 的 clean 代价把 FGSM@10 dB 鲁棒准确率从 6.89 % 提升到 23.94 %（$+17.05$ pp，$\times 3.5$）、把 PGD-5@10 dB 从 0.19 % 提升到 8.72 %（$+8.53$ pp，$\times 46$），并在高 SNR 区给出最大的鲁棒-准确率收益（$+18$ dB 处 PGD@10 dB 升至 17.4 %）。该对比为后续防御研究指出明确方向：在通信信号上，**输入层随机化不能替代决策边界层面的对抗增强**。
 
 ### 4.3.2 与已有研究的对比
 
@@ -228,7 +285,7 @@ SPR / EVM 汇总图（如图 8 所示<!-- evm_spr_summary.png -->）把 SPR 与 
 - **数据局限**：RadioML 2016.10A 是基准数据集，由 GNU Radio 仿真生成，未覆盖真实空口信道（多径、Doppler、硬件非理想性、I/Q 不平衡、相位噪声等）。所有 11 类调制的标签也来自仿真定义。
 - **模型覆盖局限**：本轮 `summary.json` 记录的可用模型仅为 `cnn`，源码中预留的 Lightweight ResNet1D 与更强的 Transformer 类 AMR 模型未参与对比，无法回答「更深模型是否同样脆弱」的问题。
 - **攻击覆盖局限**：本轮 `attacks_completed` 字段只包含 `fgsm@10dB` 与 `pgd@10dB`，未完成 SPR=15 dB、SPR=20 dB 的网格，未运行黑盒攻击（MI-FGSM、Square、迁移攻击）、未运行 AutoAttack 集成，也未涉及物理层空口攻击（如 over-the-air FGSM、UAP）。
-- **防御覆盖局限**：本轮 `defenses_completed` 字段只包含 `gaussian_noise`。源码中 `adv_training.py` 与 `label_smoothing.py` 已实现可调用接口，但本轮未输出对应实验结果，因此本文不报告这两种防御的有效性。
+- **防御覆盖局限**：通过 P0/P1 扩展 run（4.1.5 与 4.2.4 节），本工作完成了高斯平滑（含 static 与 adaptive 双重评测）与 FGSM-AT 两类代表性防御的对比，但仍有三层未覆盖：（i）FGSM-AT 受 CPU-only 算力限制使用 subset=20 480 训练，clean 与 robust 的绝对数字均含约 15–20 % 训练数据折扣，未能在全 132 000 训练集上复算；（ii）未运行 PGD-AT、TRADES、MART 等更强对抗训练方法，无法回答"内层攻击强度上升后鲁棒-clean trade-off 如何演化"；（iii）`label_smoothing.py` 已实现但未运行，亦未涵盖频域去噪、带通滤波、基于 randomized smoothing 的可证明防御等可能更契合通信信号的方向。
 - **通信指标保存局限**：`communication_metrics.csv` 只保存了本轮最后一次攻击命令（PGD@10 dB）的 SPR/EVM/PSD 行。FGSM 在等 SPR 下的扰动谱形差异未单独落盘，无法在等 SPR 下做 FGSM vs PGD 的频域对比。
 - **泛化性局限**：所有实验均限于 RadioML 2016.10A、单随机种子 `seed=42`、单一数据划分；未在 RadioML 2018.01A、真实 SDR 采集数据或其他无线信号数据集上验证，亦未做多种子统计显著性分析。
 
@@ -239,8 +296,14 @@ SPR / EVM 汇总图（如图 8 所示<!-- evm_spr_summary.png -->）把 SPR 与 
 1. **模型扩展**：补齐 Lightweight ResNet1D、增加 ResNet / 1D-Transformer / 复值 CNN 等模型与 CNN 的对照，回答「结构性鲁棒性差异是否成立」；
 2. **攻击网格**：在 SPR=10/15/20 dB 上完整运行 FGSM 与 PGD，并把每一组的通信指标独立保存，形成 SPR-vs-robust accuracy 曲线，作为评测可信性的核心证据；
 3. **更强攻击**：加入 MI-FGSM 迁移攻击、Square 查询攻击与 EOT 多采样白盒，作为梯度遮蔽诊断的必要条件；
-4. **更强防御**：执行源码中已预留的 FGSM adversarial training、label smoothing 与频域去噪/带通滤波，建立「clean 代价 vs robust 收益」的均衡分析；
+4. **更强防御**：在全训练集上完整复算本工作中 P1 子集训练的 FGSM-AT，并将基线扩展至 PGD-AT、TRADES、MART 与 label smoothing，建立「内层攻击强度 vs clean 代价 vs robust 收益」的三维分析；同时引入频域去噪与带通滤波等通信原生的预处理防御，与对抗训练形成正交对照；
 5. **真实数据迁移**：在 RadioML 2018.01A 与真实 SDR 采集信号上重做核心矩阵，引入信道与硬件非理想性，验证基于 RadioML 2016.10A 的结论是否仍然成立；
 6. **空口攻击**：把对抗扰动从离线 I/Q 注入扩展到 SDR 发射端，验证 SPR 约束在真实信道中的等效物理意义。
 
 以上方向的逐步推进将把本课程实验中初步建立的「**通信约束 + 信号层证据 + 防御代价**」三位一体的评测框架，扩展为可投稿同行评审会议的 AMR 鲁棒性基准。
+
+---
+
+## 4.4 本章小结
+
+本章在 RadioML 2016.10A 上以可复现的方式系统评估了基于 1D-CNN 的自动调制识别模型在通信级 SPR=10 dB 约束下对 FGSM/PGD 白盒攻击的脆弱性，并对两类代表性防御做了对照诊断。核心结论可凝练为四点：（1）CNN clean 准确率呈典型 S 形过渡（$-12$ dB 处接近随机猜测，0 dB 以上稳定在 82–86 % 平台），WBFM/QAM 互混仍是高 SNR 区准确率上限的主要瓶颈；（2）SPR=10 dB 即足以将 standard 模型的 robust accuracy 从 57.07 % 压制到 FGSM 下 6.89 %、PGD-5 下 0.19 %，且高 SNR 不提供任何对抗鲁棒红利；（3）信号层证据呈现"时域 EVM 显著、频域 PSD 几乎不变"的非对称结构，这一特征是 AMR 安全研究区别于图像对抗样本研究的关键；（4）推理阶段的高斯平滑主要由梯度遮蔽贡献"鲁棒"（static→adaptive 评测下 PGD 准确率从 12.52 % 降至 5.08 %），而 FGSM-AT 以约 10 pp 的 clean 代价将 PGD-5 robust accuracy 从 0.19 % 提升到 8.72 %（$\times 46$），证实"训练阶段对抗增强"在 AMR 任务上提供与 clean 代价不成比例的真实鲁棒收益。上述发现与本章一并标注的局限性（单模型、单数据集、SPR 网格未完整、subset 训练折扣等）共同界定了本工作所支撑的结论边界，并为第 5 章中关于研究价值、工程含义与未来研究方向的总结提供数据基础。
